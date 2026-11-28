@@ -6,6 +6,7 @@ import { FileState } from './types';
 import { FileWatcher } from './fileWatcher';
 import { computeHunks, hunkId } from './diffEngine';
 import { log } from './log';
+import { normalizePath } from './pathNormalize';
 
 import {
   acceptAllFiles,
@@ -191,7 +192,8 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
       if (fileState.status !== 'reviewing') continue;
       seen.add(filePath);
 
-      const doc = vscode.workspace.textDocuments.find(d => d.uri.fsPath === filePath);
+      // State keys are normalized (forward slashes on Windows); fsPath is not
+      const doc = vscode.workspace.textDocuments.find(d => normalizePath(d.uri.fsPath) === filePath);
       let stat: fs.Stats | undefined;
       if (!doc) {
         try { stat = fs.statSync(filePath); } catch { stat = undefined; }
@@ -481,7 +483,7 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
     // Prefer the embedded editor (viewColumn undefined) over a normal editor for the same file.
     const fileState = this.stateManager.getFile(filePath);
     const candidates = vscode.window.visibleTextEditors.filter(
-      e => e.document.uri.scheme === 'file' && e.document.uri.fsPath === filePath
+      e => e.document.uri.scheme === 'file' && normalizePath(e.document.uri.fsPath) === normalizePath(filePath)
     );
     const editor = candidates.find(e => e.viewColumn === undefined) ?? candidates[0];
     if (fileState && editor) {

@@ -8,6 +8,7 @@ import { ReviewPanel } from './reviewPanel';
 import { registerCommands, acceptHunk, discardHunk, acceptFileByPath, discardFileByPath } from './commands';
 import { DiffCodeLensProvider } from './diffCodeLens';
 import { initLog, log } from './log';
+import { normalizePath } from './pathNormalize';
 
 export async function activate(context: vscode.ExtensionContext): Promise<{ getReviewPanel: () => ReviewPanel | undefined; getStateManager: () => StateManager | undefined; getFileWatcher: () => FileWatcher | undefined }> {
   initLog();
@@ -193,7 +194,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ getR
   }
 
   /** Next reviewing file after fp in sorted order, wrapping; excludes fp itself. */
-  function nextReviewingFile(fp: string, direction: 1 | -1): string | undefined {
+  function nextReviewingFile(rawFp: string, direction: 1 | -1): string | undefined {
+    // State keys are normalized (forward slashes on Windows); a tab's fsPath is not
+    const fp = normalizePath(rawFp);
     const files = reviewingFilesSorted().filter(f => f !== fp);
     if (files.length === 0) return undefined;
     if (direction === 1) return files.find(f => f.localeCompare(fp) > 0) ?? files[0];

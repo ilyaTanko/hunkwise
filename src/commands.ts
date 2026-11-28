@@ -7,6 +7,7 @@ import { ReviewPanel } from './reviewPanel';
 import { computeHunks, hunkId } from './diffEngine';
 import { upsertGitignore } from './gitignoreManager';
 import { log } from './log';
+import { normalizePath } from './pathNormalize';
 
 export function registerCommands(
   context: vscode.ExtensionContext,
@@ -222,7 +223,9 @@ export function acceptHunk(
   const fileState = stateManager.getFile(filePath);
   if (!fileState) { log(`acceptHunk(${basename}): no fileState, skip`); return; }
 
-  const doc = vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && d.uri.fsPath === filePath);
+  // filePath may be a normalized state key (forward slashes on Windows, e.g.
+  // from the panel) or a raw fsPath (e.g. from an inset), so normalize both sides
+  const doc = vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && normalizePath(d.uri.fsPath) === normalizePath(filePath));
   if (!doc) { log(`acceptHunk(${basename}): no doc found, skip`); return; }
   const baselineStr = fileState.baseline ?? '';
   log(`acceptHunk(${basename}): doc.scheme=${doc.uri.scheme}, doc.len=${doc.getText().length}, baseline.len=${baselineStr.length}`);
@@ -275,7 +278,7 @@ export function acceptHunk(
 
 /** Reveal the next hunk in the editor after an accept/discard operation. */
 function revealNextHunk(filePath: string, remainingHunks: ReturnType<typeof computeHunks>, originalNewStart: number): void {
-  const editor = vscode.window.visibleTextEditors.find(e => e.document.uri.fsPath === filePath);
+  const editor = vscode.window.visibleTextEditors.find(e => normalizePath(e.document.uri.fsPath) === normalizePath(filePath));
   if (!editor) return;
 
   // Find the first remaining hunk at or after the original position
@@ -339,7 +342,7 @@ export async function discardHunk(
       log(`discardHunk(${basename}): applyEdit failed, aborting`);
       return;
     }
-    const saved = vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && d.uri.fsPath === filePath);
+    const saved = vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && normalizePath(d.uri.fsPath) === normalizePath(filePath));
     if (saved) await saved.save();
     log(`discardHunk(${basename}): saved, doc.scheme=${saved?.uri.scheme ?? 'N/A'}, doc.len=${saved?.getText().length ?? 'N/A'}`);
     const currentText = saved?.getText() ?? doc.getText();
