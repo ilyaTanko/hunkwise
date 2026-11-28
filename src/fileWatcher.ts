@@ -220,9 +220,16 @@ export class FileWatcher {
   shouldIgnore(filePath: string, isDirectory?: boolean): boolean {
     if (!filePath) return false;
 
+    // Never track hunkwise's own storage. Compare normalized forms: callers pass
+    // normalized paths (forward slashes on Windows) while stateManager.dir comes
+    // from path.join (backslashes), so a raw comparison never matched on Windows
+    // and hunkwise snapshotted its own git repo whenever .gitignore didn't cover it.
     const hunkwiseDir = this.stateManager.dir;
-    if (hunkwiseDir && filePath.startsWith(hunkwiseDir + path.sep)) return true;
-    if (hunkwiseDir && filePath === hunkwiseDir) return true;
+    if (hunkwiseDir) {
+      const dir = normalizePath(hunkwiseDir);
+      const fp = normalizePath(filePath);
+      if (fp === dir || fp.startsWith(dir + '/') || fp.startsWith(dir + path.sep)) return true;
+    }
 
     const rootPath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!rootPath) return false;
