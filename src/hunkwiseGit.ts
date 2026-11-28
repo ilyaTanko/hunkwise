@@ -112,25 +112,35 @@ export class HunkwiseGit {
     };
   }
 
-  private async git(args: string[]): Promise<string> {
+  private async git(args: string[], input?: string): Promise<string> {
     // Index-mutating git commands must never run concurrently or they collide
     // on .git/index.lock. Serialize them through a single write-lock chain.
     const isWrite = args.indexOf('update-index') !== -1 || args.indexOf('commit') !== -1;
     if (!isWrite) {
-      return this.gitExec(args);
+      return this.gitExec(args, input);
     }
-    const run = this.writeLock.then(() => this.gitExec(args), () => this.gitExec(args));
+    const run = this.writeLock.then(() => this.gitExec(args, input), () => this.gitExec(args, input));
     this.writeLock = run.then(() => {}, () => {});
     return run;
   }
 
-  private async gitExec(args: string[]): Promise<string> {
-    const { stdout } = await execFileAsync('git', ['-c', 'core.quotepath=false', ...args], {
+  private async gitExec(args: string[], input?: string): Promise<string> {
+    const fullArgs = ['-c', 'core.quotepath=false', ...args];
+    const options = {
       cwd: this.workTree,
       env: this.env,
-      maxBuffer: 10 * 1024 * 1024, // 10 MB — default 1 MB is too small for large files
+      // 64 MB: file listings on 100k+ file repos, and single large baselines,
+      // exceed smaller limits (the default is 1 MB)
+      maxBuffer: 64 * 1024 * 1024,
+    };
+    if (input === undefined) {
+      const { stdout } = await execFileAsync('git', fullArgs, options);
+      return stdout;
+    }
+    return new Promise<string>((resolve, reject) => {
+      const child = execFile('git', fullArgs, options, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+      child.stdin!.end(input, 'utf-8');
     });
-    return stdout;
   }
 
   // ── settings.json ─────────────────────────────────────────────────────────
@@ -363,12 +373,12 @@ export class HunkwiseGit {
         );
         for (const h of hashed) entries.push(h);
       }
-      // Stage all entries, chunked to avoid OS argument length limits
-      const CHUNK = 100;
-      for (let i = 0; i < entries.length; i += CHUNK) {
-        const cacheArgs = entries.slice(i, i + CHUNK).flatMap(({ rel, hash }) => ['--add', '--cacheinfo', `100644,${hash},${rel}`]);
-        await this.git(['update-index', ...cacheArgs]);
-      }
+      // Stage all entries in one git process fed through stdin: one index
+      // rewrite regardless of count (each chunked call used to rewrite it)
+      await this.git(
+        ['update-index', '-z', '--index-info'],
+        entries.map(({ rel, hash }) => `100644 ${hash}\t${rel}\0`).join(''),
+      );
       await this.commit();
     } catch (err) {
       this.log(`snapshotBatch failed (${files.length} files): ${err}`);
@@ -384,11 +394,8 @@ export class HunkwiseGit {
     await this.initGit();
     try {
       const rels = filePaths.map(fp => normalizePath(path.relative(this.workTree, fp)));
-      // Chunk to avoid exceeding OS argument length limits (~250KB on macOS)
-      const CHUNK = 200;
-      for (let i = 0; i < rels.length; i += CHUNK) {
-        await this.git(['update-index', '--force-remove', '--', ...rels.slice(i, i + CHUNK)]);
-      }
+      // One git process fed through stdin: one index rewrite regardless of count
+      await this.git(['update-index', '--force-remove', '-z', '--stdin'], rels.join('\0') + '\0');
       await this.commit();
     } catch (err) {
       this.log(`removeFileBatch failed (${filePaths.length} files): ${err}`);
