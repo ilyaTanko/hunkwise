@@ -49,9 +49,8 @@ suite('hunkwise clearOnBranchSwitch integration', function () {
     // Verify files are in reviewing state
     const sm = getStateManager();
     assert.ok(sm, 'StateManager should be available');
-    const allFiles = sm.getAllFiles() as Map<string, any>;
     for (const name of ['a.txt', 'b.txt', 'c.txt']) {
-      const state = allFiles.get(path.join(root, name));
+      const state = sm.getFile(path.join(root, name));
       assert.ok(state && state.status === 'reviewing',
         `${name} should be in reviewing state`);
     }
@@ -66,9 +65,8 @@ suite('hunkwise clearOnBranchSwitch integration', function () {
     assert.strictEqual(gitGetBaseline(root, 'c.txt'), 'modified-c\n');
 
     // No files should be in reviewing state
-    const allFilesAfter = sm.getAllFiles() as Map<string, any>;
     for (const name of ['a.txt', 'b.txt', 'c.txt']) {
-      const state = allFilesAfter.get(path.join(root, name));
+      const state = sm.getFile(path.join(root, name));
       assert.ok(!state || state.status !== 'reviewing',
         `${name} should NOT be in reviewing state after clearHunks`);
     }
@@ -143,9 +141,8 @@ suite('hunkwise clearOnBranchSwitch integration', function () {
     // Verify only active.txt is reviewing
     const sm = getStateManager();
     assert.ok(sm, 'StateManager should be available');
-    const files = sm.getAllFiles() as Map<string, any>;
-    const idleState = files.get(path.join(root, 'idle.txt'));
-    const activeState = files.get(path.join(root, 'active.txt'));
+    const idleState = sm.getFile(path.join(root, 'idle.txt'));
+    const activeState = sm.getFile(path.join(root, 'active.txt'));
     assert.ok(!idleState || idleState.status !== 'reviewing', 'idle.txt should not be reviewing');
     assert.ok(activeState && activeState.status === 'reviewing', 'active.txt should be reviewing');
 
@@ -243,7 +240,7 @@ suite('hunkwise clearOnBranchSwitch integration', function () {
 
     const sm = getStateManager();
     assert.ok(sm, 'StateManager should be available');
-    const state = (sm.getAllFiles() as Map<string, any>).get(path.join(root, 'branch-test.txt'));
+    const state = sm.getFile(path.join(root, 'branch-test.txt'));
     assert.ok(state && state.status === 'reviewing', 'file should be reviewing before branch switch');
 
     // Simulate branch switch by modifying .git/HEAD
@@ -255,8 +252,7 @@ suite('hunkwise clearOnBranchSwitch integration', function () {
 
     // Wait for watcher to trigger and clear hunks
     await waitForCondition(() => {
-      const files = sm.getAllFiles() as Map<string, any>;
-      const s = files.get(path.join(root, 'branch-test.txt'));
+      const s = sm.getFile(path.join(root, 'branch-test.txt'));
       return !s || s.status !== 'reviewing';
     }, 5000);
 

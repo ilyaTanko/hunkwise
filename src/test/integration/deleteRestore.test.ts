@@ -5,6 +5,7 @@ import {
   getWorkspaceRoot, gitGetBaseline,
   sleep, waitForCondition, enableHunkwise, disableHunkwise,
   writeFileExternally, cleanWorkspace, getStateManager, getFileWatcher,
+  gitRelPath,
 } from './helpers';
 import { discardAllFiles, discardFileByPath } from '../../commands';
 
@@ -30,7 +31,7 @@ suite('hunkwise delete & restore integration', function () {
     writeFileExternally(filePath, 'original content\n');
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
     assert.strictEqual(gitGetBaseline(root, rel), 'original content\n');
 
@@ -74,7 +75,7 @@ suite('hunkwise delete & restore integration', function () {
     writeFileExternally(filePath, 'single file content\n');
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
 
     // Delete file externally
@@ -106,7 +107,7 @@ suite('hunkwise delete & restore integration', function () {
     writeFileExternally(filePath, 'baseline content\n');
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
 
     // Delete file externally → enters reviewing (deleted hunk)
@@ -142,7 +143,7 @@ suite('hunkwise delete & restore integration', function () {
     writeFileExternally(filePath, 'has content\n');
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
 
     // External tool truncates file to empty → enters reviewing
@@ -184,7 +185,7 @@ suite('hunkwise delete & restore integration', function () {
     writeFileExternally(filePath, 'original\n');
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
 
     // Delete file externally
@@ -245,7 +246,7 @@ suite('hunkwise delete & restore integration', function () {
     writeFileExternally(filePath, '');
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
     // The snapshot stores '' for empty files
     assert.strictEqual(gitGetBaseline(root, rel), '', 'Empty file baseline should be empty string');
@@ -296,7 +297,7 @@ suite('hunkwise delete & restore integration', function () {
     assert.ok(!sm.getFile(filePath), 'File should not be in reviewing after accept');
 
     // Baseline in git should now be the actual content
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) === 'accepted content\n', 5000);
     assert.strictEqual(gitGetBaseline(root, rel), 'accepted content\n');
   });
@@ -311,7 +312,7 @@ suite('hunkwise delete & restore integration', function () {
 
     const sm = getStateManager();
     assert.ok(sm, 'StateManager should be available');
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
 
     // Verify initial consistency: file is idle, baseline matches
@@ -345,7 +346,7 @@ suite('hunkwise delete & restore integration', function () {
     writeFileExternally(filePath, 'will be deleted\n');
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
     assert.strictEqual(gitGetBaseline(root, rel), 'will be deleted\n');
 

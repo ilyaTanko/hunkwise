@@ -6,6 +6,7 @@ import {
   getWorkspaceRoot, gitListTracked, gitGetBaseline,
   sleep, waitForCondition, enableHunkwise, disableHunkwise,
   writeFileExternally, cleanWorkspace, getStateManager,
+  gitRelPath,
 } from './helpers';
 
 // ── Test suite ────────────────────────────────────────────────────────────────
@@ -33,8 +34,8 @@ suite('hunkwise file watcher integration', function () {
 
     await enableHunkwise();
 
-    const relA = path.relative(root, fileA);
-    const relB = path.relative(root, fileB);
+    const relA = gitRelPath(root, fileA);
+    const relB = gitRelPath(root, fileB);
 
     await waitForCondition(() => {
       const tracked = gitListTracked(root);
@@ -82,7 +83,7 @@ suite('hunkwise file watcher integration', function () {
     // null-baseline files are NOT stored in git
     const fileState = sm.getFile(filePath);
     assert.strictEqual(fileState?.baseline, null, 'External new file should have null baseline');
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     const gitBaseline = gitGetBaseline(root, rel);
     assert.strictEqual(gitBaseline, undefined, 'Null-baseline files should not be in git');
   });
@@ -96,7 +97,7 @@ suite('hunkwise file watcher integration', function () {
 
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 5000);
 
     const baselineBefore = gitGetBaseline(root, rel)!;
@@ -261,7 +262,7 @@ suite('hunkwise file watcher integration', function () {
     const fileState = sm.getFile(emptyFile);
     assert.strictEqual(fileState?.baseline, null, 'Empty new file should have null baseline');
     // Null-baseline files are not stored in git
-    const rel = path.relative(root, emptyFile);
+    const rel = gitRelPath(root, emptyFile);
     assert.strictEqual(gitGetBaseline(root, rel), undefined, 'Null-baseline files should not be in git');
   });
 });

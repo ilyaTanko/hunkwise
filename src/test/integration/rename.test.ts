@@ -7,6 +7,7 @@ import {
   sleep, waitForCondition, enableHunkwise, disableHunkwise,
   writeFileExternally, renameFileViaVSCode, deleteFileViaVSCode, cleanWorkspace,
   getStateManager,
+  gitRelPath,
 } from './helpers';
 
 // ── Test suite ────────────────────────────────────────────────────────────────
@@ -68,7 +69,7 @@ suite('hunkwise rename integration', function () {
 
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 8000);
     const baselineBefore = gitGetBaseline(root, rel)!;
 
@@ -84,7 +85,7 @@ suite('hunkwise rename integration', function () {
 
     // Rename via VSCode API while in reviewing state
     const newPath = path.join(root, 'reviewing-file-renamed.txt');
-    const newRel = path.relative(root, newPath);
+    const newRel = gitRelPath(root, newPath);
     await renameFileViaVSCode(vscode.Uri.file(filePath), vscode.Uri.file(newPath));
 
     await waitForCondition(() => gitListTracked(root).includes(newRel), 5000);
@@ -112,7 +113,7 @@ suite('hunkwise rename integration', function () {
 
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) !== undefined, 8000);
 
     // Delete via VSCode API (user-initiated)

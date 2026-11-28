@@ -180,13 +180,12 @@ suite('hunkwise startup & loading integration', function () {
     // Check state: only will-change.txt should be reviewing
     const sm = getStateManager();
     assert.ok(sm, 'StateManager should be available');
-    const allFiles = sm.getAllFiles() as Map<string, any>;
 
-    const unchangedState = allFiles.get(path.join(root, 'unchanged.txt'));
+    const unchangedState = sm.getFile(path.join(root, 'unchanged.txt'));
     assert.ok(!unchangedState || unchangedState.status !== 'reviewing',
       'unchanged.txt should NOT be in reviewing state');
 
-    const changedState = allFiles.get(path.join(root, 'will-change.txt'));
+    const changedState = sm.getFile(path.join(root, 'will-change.txt'));
     assert.ok(changedState && changedState.status === 'reviewing',
       'will-change.txt should be in reviewing state');
   });

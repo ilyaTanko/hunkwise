@@ -5,6 +5,7 @@ import {
   getWorkspaceRoot, gitGetBaseline,
   sleep, waitForCondition, enableHunkwise, disableHunkwise,
   writeFileExternally, cleanWorkspace, getStateManager, getFileWatcher,
+  gitRelPath,
 } from './helpers';
 import { acceptHunk, discardHunk } from '../../commands';
 import { computeHunks, hunkId } from '../../diffEngine';
@@ -33,7 +34,7 @@ suite('hunkwise diff editor integration', function () {
     writeFileExternally(filePath, baseline);
     await enableHunkwise();
 
-    const rel = path.relative(root, filePath);
+    const rel = gitRelPath(root, filePath);
     await waitForCondition(() => gitGetBaseline(root, rel) === baseline, 5000);
 
     writeFileExternally(filePath, modified);

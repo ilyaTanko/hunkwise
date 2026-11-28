@@ -18,6 +18,15 @@ export function hunkwiseGitEnv(root: string): NodeJS.ProcessEnv {
   };
 }
 
+/**
+ * Path of `filePath` relative to `root` in git's form (forward slashes), for
+ * comparing with gitListTracked / passing to gitGetBaseline. path.relative
+ * uses backslashes on Windows, which never match git's paths.
+ */
+export function gitRelPath(root: string, filePath: string): string {
+  return path.relative(root, filePath).split(path.sep).join('/');
+}
+
 export function gitListTracked(root: string): string[] {
   try {
     const out = execSync('git -c core.quotepath=false ls-tree HEAD --name-only -r', {

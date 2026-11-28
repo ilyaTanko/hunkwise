@@ -7,6 +7,7 @@ import {
   getWorkspaceRoot, hunkwiseGitEnv, gitListTracked,
   sleep, waitForCondition, enableHunkwise, disableHunkwise,
   writeFileExternally, writeFileViaVSCode, cleanWorkspace,
+  gitRelPath,
 } from './helpers';
 
 // ── Test suite ────────────────────────────────────────────────────────────────
@@ -38,9 +39,9 @@ suite('hunkwise ignore/gitignore integration', function () {
     await enableHunkwise();
 
     // Wait for all files to be tracked
-    const relA = path.relative(root, fileA);
-    const relB = path.relative(root, fileB);
-    const relOutside = path.relative(root, fileOutside);
+    const relA = gitRelPath(root, fileA);
+    const relB = gitRelPath(root, fileB);
+    const relOutside = gitRelPath(root, fileOutside);
     await waitForCondition(() => {
       const tracked = gitListTracked(root);
       return tracked.includes(relA) && tracked.includes(relB) && tracked.includes(relOutside);
@@ -73,8 +74,8 @@ suite('hunkwise ignore/gitignore integration', function () {
 
     await enableHunkwise();
 
-    const relLog = path.relative(root, logFile);
-    const relTxt = path.relative(root, txtFile);
+    const relLog = gitRelPath(root, logFile);
+    const relTxt = gitRelPath(root, txtFile);
     await waitForCondition(() => {
       const tracked = gitListTracked(root);
       return tracked.includes(relLog) && tracked.includes(relTxt);
@@ -109,8 +110,8 @@ suite('hunkwise ignore/gitignore integration', function () {
     await sleep(300);
     await enableHunkwise();
 
-    const relIgnored = path.relative(root, ignoredFile);
-    const relNormal = path.relative(root, normalFile);
+    const relIgnored = gitRelPath(root, ignoredFile);
+    const relNormal = gitRelPath(root, normalFile);
 
     // Wait for normal file to be tracked
     await waitForCondition(() => {
@@ -147,8 +148,8 @@ suite('hunkwise ignore/gitignore integration', function () {
 
     await enableHunkwise();
 
-    const relDeep = path.relative(root, deepFile);
-    const relTop = path.relative(root, topFile);
+    const relDeep = gitRelPath(root, deepFile);
+    const relTop = gitRelPath(root, topFile);
     await waitForCondition(() => {
       const tracked = gitListTracked(root);
       return tracked.includes(relDeep) && tracked.includes(relTop);
@@ -179,8 +180,8 @@ suite('hunkwise ignore/gitignore integration', function () {
 
     await enableHunkwise();
 
-    const relIgnored = path.relative(root, ignoredFile);
-    const relNormal = path.relative(root, normalFile);
+    const relIgnored = gitRelPath(root, ignoredFile);
+    const relNormal = gitRelPath(root, normalFile);
 
     // Wait for both files to be tracked
     await waitForCondition(() => {
