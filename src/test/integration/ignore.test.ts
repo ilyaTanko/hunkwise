@@ -8,6 +8,7 @@ import {
   sleep, waitForCondition, enableHunkwise, disableHunkwise,
   writeFileExternally, writeFileViaVSCode, cleanWorkspace,
   gitRelPath,
+  gitWriteWithRetry,
 } from './helpers';
 
 // ── Test suite ────────────────────────────────────────────────────────────────
@@ -230,10 +231,8 @@ suite('hunkwise ignore/gitignore integration', function () {
     const hash = execSync('git hash-object -w --stdin', {
       cwd: root, env, encoding: 'utf-8', input: 'stale data\n',
     }).trim();
-    execSync(`git update-index --add --cacheinfo 100644,${hash},stale-dir/old.txt`, {
-      cwd: root, env,
-    });
-    execSync('git commit --amend --no-edit --allow-empty', { cwd: root, env });
+    await gitWriteWithRetry(`git update-index --add --cacheinfo 100644,${hash},stale-dir/old.txt`, { cwd: root, env });
+    await gitWriteWithRetry('git commit --amend --no-edit --allow-empty', { cwd: root, env });
 
     // Verify the stale file is now in git (simulating leftover from previous session)
     tracked = gitListTracked(root);

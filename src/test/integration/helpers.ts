@@ -27,6 +27,29 @@ export function gitRelPath(root: string, filePath: string): string {
   return path.relative(root, filePath).split(path.sep).join('/');
 }
 
+/**
+ * Run a git command that writes hunkwise's index, retrying while the extension
+ * itself holds index.lock. Tests that inject state right after Enable race the
+ * extension's own queued writes (ignore syncs triggered by .gitignore events).
+ */
+export async function gitWriteWithRetry(
+  command: string,
+  options: { cwd: string; env: NodeJS.ProcessEnv; input?: string },
+  timeoutMs = 10000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      execSync(command, { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
+      return;
+    } catch (err: any) {
+      const stderr = String(err?.stderr ?? err?.message ?? '');
+      if (!stderr.includes('index.lock') || Date.now() > deadline) throw err;
+      await sleep(100);
+    }
+  }
+}
+
 export function gitListTracked(root: string): string[] {
   try {
     const out = execSync('git -c core.quotepath=false ls-tree HEAD --name-only -r', {

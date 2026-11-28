@@ -7,6 +7,7 @@ import {
   getWorkspaceRoot, hunkwiseGitEnv, gitListTracked, gitGetBaseline,
   sleep, waitForCondition, enableHunkwise, disableHunkwise,
   writeFileExternally, cleanWorkspace, getReviewPanel, getStateManager,
+  gitWriteWithRetry,
 } from './helpers';
 
 // ── Test suite ────────────────────────────────────────────────────────────────
@@ -68,10 +69,8 @@ suite('hunkwise startup & loading integration', function () {
     const hash = execSync('git hash-object -w --stdin', {
       cwd: root, env, encoding: 'utf-8', input: 'stale\n',
     }).trim();
-    execSync(`git update-index --add --cacheinfo 100644,${hash},ignored-dir/stale.txt`, {
-      cwd: root, env,
-    });
-    execSync('git commit --amend --no-edit --allow-empty', { cwd: root, env });
+    await gitWriteWithRetry(`git update-index --add --cacheinfo 100644,${hash},ignored-dir/stale.txt`, { cwd: root, env });
+    await gitWriteWithRetry('git commit --amend --no-edit --allow-empty', { cwd: root, env });
 
     // Confirm stale file is in git
     tracked = gitListTracked(root);
@@ -114,13 +113,14 @@ suite('hunkwise startup & loading integration', function () {
       cwd: root, env, encoding: 'utf-8', input: 'stale content\n',
     }).trim();
 
-    // Build a single update-index call with all 500 files for fast injection
-    const cacheArgs: string[] = [];
+    // Inject all 500 files in one update-index call, fed through stdin: as
+    // command-line arguments they exceed the Windows command-line limit
+    const indexInfo: string[] = [];
     for (let i = 0; i < 500; i++) {
-      cacheArgs.push('--add', '--cacheinfo', `100644,${hash},bulk-dir/file-${i}.txt`);
+      indexInfo.push(`100644 ${hash}\tbulk-dir/file-${i}.txt`);
     }
-    execSync(`git update-index ${cacheArgs.join(' ')}`, { cwd: root, env });
-    execSync('git commit --amend --no-edit --allow-empty', { cwd: root, env });
+    await gitWriteWithRetry('git update-index --index-info', { cwd: root, env, input: indexInfo.join('\n') + '\n' });
+    await gitWriteWithRetry('git commit --amend --no-edit --allow-empty', { cwd: root, env });
 
     // Confirm stale files are in git
     let tracked = gitListTracked(root);
