@@ -468,7 +468,10 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
   async navigateFromHunk(filePath: string, hId: string, direction: 'prev' | 'next', inDiff: boolean = false): Promise<void> {
     const ordered = this.buildPanelState().files.flatMap(f => f.hunks);
     if (ordered.length < 2) return;
-    const idx = ordered.findIndex(h => h.filePath === filePath && h.id === hId);
+    // Panel paths are normalized state keys (forward slashes on Windows);
+    // callers pass a raw fsPath from an inset or a CodeLens
+    const key = normalizePath(filePath);
+    const idx = ordered.findIndex(h => h.filePath === key && h.id === hId);
     if (idx === -1) return;
     const len = ordered.length;
     const targetIdx = direction === 'next' ? (idx + 1) % len : (idx - 1 + len) % len;
