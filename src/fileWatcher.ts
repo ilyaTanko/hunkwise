@@ -45,6 +45,8 @@ export class FileWatcher {
   private pendingRenameOldPaths: Set<string> = new Set();
   private debounceTimers: Map<string, NodeJS.Timeout> = new Map();
   private onStateChanged: () => void;
+  // Coalesces UI refreshes from bursts of disk events (see scheduleStateChanged).
+  private stateChangedTimer: NodeJS.Timeout | undefined;
   private onIgnoreRulesChanged: (() => void) | undefined;
   // Compiled ignore instance from workspace .gitignore
   private gitignoreMatcher: Ignore = ignoreLib();
@@ -491,8 +493,29 @@ export class FileWatcher {
     if (hunks.length === 0 && !isNew && !isDeleted) return;
     const tag = isNew ? ' (new)' : isDeleted ? ' (deleted)' : '';
     log(`reviewing: ${path.basename(filePath)}${tag}`);
-    this.stateManager.setFile(filePath, { status: 'reviewing', baseline });
-    this.onStateChanged();
+    // The baseline was just read from hunkwise git, comes from in-memory state
+    // whose write is already queued, or is null for a new file — so skip the
+    // snapshot. Without this every externally changed file rewrote the index
+    // (and amended the commit) once more for a baseline that was already stored.
+    this.stateManager.setFile(filePath, { status: 'reviewing', baseline }, true);
+    this.scheduleStateChanged();
+  }
+
+  /**
+   * Refresh the UI once per burst of events rather than once per event.
+   *
+   * A git checkout or a tool rewriting many files emits a burst of disk
+   * events. Each refresh rebuilds decorations and the review panel, so
+   * refreshing per event multiplies that work and blocks the extension host.
+   * Accept/discard actions still refresh immediately through their own
+   * callbacks; only watcher-driven refreshes are coalesced.
+   */
+  private scheduleStateChanged(): void {
+    if (this.stateChangedTimer) return;
+    this.stateChangedTimer = setTimeout(() => {
+      this.stateChangedTimer = undefined;
+      this.onStateChanged();
+    }, 100);
   }
 
   private recomputeHunks(filePath: string, baseline: string | null, current: string): void {
@@ -501,12 +524,12 @@ export class FileWatcher {
       // For null-baseline (new) files with empty current, keep reviewing
       // so the user can still accept/discard.
       if (baseline === null && current === '') {
-        this.onStateChanged();
+        this.scheduleStateChanged();
         return;
       }
       this.stateManager.exitReviewing(filePath);
     }
-    this.onStateChanged();
+    this.scheduleStateChanged();
   }
 
   dispose(): void {
@@ -514,6 +537,10 @@ export class FileWatcher {
       clearTimeout(timer);
     }
     this.debounceTimers.clear();
+    if (this.stateChangedTimer) {
+      clearTimeout(this.stateChangedTimer);
+      this.stateChangedTimer = undefined;
+    }
     this.pendingUserDeletes.clear();
     this.pendingRenameOldPaths.clear();
     this.disposables.forEach(d => d.dispose());

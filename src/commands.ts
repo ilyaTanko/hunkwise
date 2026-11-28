@@ -111,10 +111,11 @@ export async function acceptAllFiles(
   stateManager: StateManager,
   onStateChanged: () => void
 ): Promise<void> {
-  for (const filePath of Array.from(stateManager.getAllFiles().keys())) {
-    acceptFileByPath(stateManager, filePath, () => {});
-  }
+  // Memory is cleared synchronously inside acceptAllReviewing, so refresh the
+  // UI right away and let the (single, batched) git write finish in the background.
+  const done = stateManager.acceptAllReviewing();
   onStateChanged();
+  await done;
 }
 
 export async function discardAllFiles(

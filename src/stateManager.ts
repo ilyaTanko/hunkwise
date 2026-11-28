@@ -409,6 +409,56 @@ export class StateManager {
   }
 
   /**
+   * Accept every reviewing file at once: current disk content becomes the
+   * baseline, and files deleted from disk are dropped from tracking.
+   *
+   * In-memory state is cleared synchronously; git is updated with ONE
+   * snapshotBatch + ONE removeFileBatch instead of one index write and commit
+   * per file. A failed batch is only logged, so its files come back into
+   * review on the next load rather than immediately.
+   *
+   * Resolves once the git writes have landed.
+   */
+  async acceptAllReviewing(): Promise<void> {
+    const reviewing = Array.from(this.state.entries()).filter(([, s]) => s.status === 'reviewing');
+    if (reviewing.length === 0) return;
+    log(`acceptAllReviewing: ${reviewing.length} file(s)`);
+
+    // Clear memory first so the UI reflects the accept immediately.
+    for (const [fp] of reviewing) this.state.delete(fp);
+
+    const g = this._git;
+    if (!g) return;
+
+    const toRemove: string[] = [];
+    const READ_CHUNK = 500;
+    for (let i = 0; i < reviewing.length; i += READ_CHUNK) {
+      const batch: { filePath: string; content: string }[] = [];
+      await Promise.all(reviewing.slice(i, i + READ_CHUNK).map(async ([fp, fileState]) => {
+        if (!fs.existsSync(fp)) {
+          // Deleted externally — accepting the deletion means forgetting the
+          // baseline. A new file (null baseline) was never stored in git.
+          if (fileState.baseline !== null) toRemove.push(fp);
+          return;
+        }
+        try {
+          batch.push({ filePath: fp, content: await fs.promises.readFile(fp, 'utf-8') });
+        } catch (err) {
+          log(`acceptAllReviewing: read failed for ${fp}: ${err}`);
+        }
+      }));
+      if (batch.length > 0) {
+        this.gitQueue = this.gitQueue.then(() => g.snapshotBatch(batch)).catch(err => { log(`git queue error (acceptAllReviewing): ${err}`); });
+      }
+    }
+    if (toRemove.length > 0) {
+      this.gitQueue = this.gitQueue.then(() => g.removeFileBatch(toRemove)).catch(err => { log(`git queue error (acceptAllReviewing): ${err}`); });
+    }
+    await this.gitQueue;
+    log('acceptAllReviewing: done');
+  }
+
+  /**
    * Exit reviewing state without removing the file from git.
    * If newBaseline is provided as a non-null string, update the baseline in git (e.g. after accept).
    * If omitted or explicitly null, do not snapshot or update the git baseline; the existing baseline

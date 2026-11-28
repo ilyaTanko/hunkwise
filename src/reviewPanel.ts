@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { StateManager } from './stateManager';
+import { FileState } from './types';
 import { FileWatcher } from './fileWatcher';
 import { computeHunks, hunkId } from './diffEngine';
 import { log } from './log';
@@ -58,6 +59,11 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private _loading: boolean = false;
   private _badgeCount: number = 0;
+  // Per-file panel entries, reused while neither the FileState object nor the
+  // file's content stamp has changed. Rebuilding the panel used to read and
+  // diff every reviewing file on every refresh — and the panel refreshes on
+  // every keystroke in any file. `file` is null for entries that produced no row.
+  private panelCache = new Map<string, { state: FileState; stamp: string; file: PanelFile | null }>();
 
   get loading(): boolean { return this._loading; }
 
@@ -180,19 +186,38 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
     let totalAdded = 0;
     let totalRemoved = 0;
 
+    const seen = new Set<string>();
     for (const [filePath, fileState] of this.stateManager.getAllFiles()) {
       if (fileState.status !== 'reviewing') continue;
+      seen.add(filePath);
 
-      const fileExists = fs.existsSync(filePath);
+      const doc = vscode.workspace.textDocuments.find(d => d.uri.fsPath === filePath);
+      let stat: fs.Stats | undefined;
+      if (!doc) {
+        try { stat = fs.statSync(filePath); } catch { stat = undefined; }
+      }
+      const fileExists = doc ? fs.existsSync(filePath) : stat !== undefined;
+      const stamp = doc ? `doc:${doc.version}:${fileExists}` : stat ? `disk:${stat.mtimeMs}:${stat.size}` : 'missing';
+
+      // FileState objects are replaced, never mutated, so the same object plus
+      // the same content stamp means the entry built last time is still right
+      const cached = this.panelCache.get(filePath);
+      if (cached && cached.state === fileState && cached.stamp === stamp) {
+        if (cached.file) {
+          files.push(cached.file);
+          totalAdded += cached.file.addedLines;
+          totalRemoved += cached.file.removedLines;
+        }
+        continue;
+      }
+
       let currentContent: string;
       if (!fileExists) {
         currentContent = '';
+      } else if (doc) {
+        currentContent = doc.getText();
       } else {
-        const doc = vscode.workspace.textDocuments.find(d => d.uri.fsPath === filePath);
-        currentContent = doc ? doc.getText() : '';
-        if (!doc) {
-          try { currentContent = fs.readFileSync(filePath, 'utf-8'); } catch { currentContent = ''; }
-        }
+        try { currentContent = fs.readFileSync(filePath, 'utf-8'); } catch { currentContent = ''; }
       }
 
       const pendingHunks = computeHunks(fileState.baseline, currentContent);
@@ -200,7 +225,10 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
       const isDeleted = !fileExists && fileState.baseline !== null;
       // Show 0-hunk entries for new files (null baseline, e.g. new empty file)
       // and deleted files (file missing from disk) so accept/discard remain available.
-      if (pendingHunks.length === 0 && !isNew && !isDeleted) continue;
+      if (pendingHunks.length === 0 && !isNew && !isDeleted) {
+        this.panelCache.set(filePath, { state: fileState, stamp, file: null });
+        continue;
+      }
 
       const addedLines = pendingHunks.reduce((s, h) => s + h.newLines, 0);
       const removedLines = pendingHunks.reduce((s, h) => s + h.oldLines, 0);
@@ -213,7 +241,7 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
       const fileName = path.basename(filePath);
       const dirName = path.dirname(relPath) === '.' ? '' : path.dirname(relPath);
 
-      files.push({
+      const file: PanelFile = {
         filePath,
         fileName,
         dirName,
@@ -229,7 +257,12 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
           newLines: h.newLines,
           oldLines: h.oldLines,
         })),
-      });
+      };
+      this.panelCache.set(filePath, { state: fileState, stamp, file });
+      files.push(file);
+    }
+    for (const key of Array.from(this.panelCache.keys())) {
+      if (!seen.has(key)) this.panelCache.delete(key);
     }
 
     files.sort((a, b) => a.filePath.localeCompare(b.filePath));
