@@ -87,9 +87,18 @@ async function enableHunkwise(
     await Promise.all([
       new Promise(resolve => setTimeout(resolve, 750)),
       (async () => {
-        await stateManager.setEnabled(true);
-        try { upsertGitignore(); } catch (err) { log(`upsertGitignore failed: ${err}`); }
-        await stateManager.snapshotWorkspace((fp, isDir) => fileWatcher.shouldIgnore(fp, isDir));
+        // Ignore file events while the workspace snapshot is being built: an
+        // event arriving mid-snapshot would be compared against a half-built
+        // baseline set. A file changed after it was snapshotted differs from
+        // its baseline and enters review at the next load.
+        fileWatcher.suppressAll();
+        try {
+          await stateManager.setEnabled(true);
+          try { upsertGitignore(); } catch (err) { log(`upsertGitignore failed: ${err}`); }
+          await stateManager.snapshotWorkspace((fp, isDir) => fileWatcher.shouldIgnore(fp, isDir));
+        } finally {
+          fileWatcher.resumeAll();
+        }
       })(),
     ]);
   } finally {

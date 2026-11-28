@@ -257,6 +257,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ getR
     vscode.commands.registerCommand('hunkwise.codeLensDiscardHunk', (filePath: string, hId: string) => {
       discardHunk(stateManager, fileWatcher, filePath, hId, () => { onStateChanged(); void closeStaleTabs().catch(err => log(`closeStaleTabs: ${err}`)); }, 'codeLens');
     }),
+    vscode.commands.registerCommand('hunkwise.codeLensPrevHunk', (filePath: string, hId: string) => {
+      void reviewPanel?.navigateFromHunk(filePath, hId, 'prev', true).catch(err => log(`navigateFromHunk: ${err}`));
+    }),
+    vscode.commands.registerCommand('hunkwise.codeLensNextHunk', (filePath: string, hId: string) => {
+      void reviewPanel?.navigateFromHunk(filePath, hId, 'next', true).catch(err => log(`navigateFromHunk: ${err}`));
+    }),
   );
 
   context.subscriptions.push(

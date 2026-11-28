@@ -37,6 +37,13 @@ export class StateManager {
   // Serial queue: git ops run one at a time; flush() awaits the tail
   private gitQueue: Promise<void> = Promise.resolve();
 
+  // Baseline writes queued on gitQueue but not yet in hunkwise git, keyed by
+  // file path. `value` undefined means a removal is pending. readBaseline()
+  // consults this first, so a disk change that arrives before the queued write
+  // lands is compared against the new baseline rather than the stale one in
+  // git (which made just-accepted changes reappear as hunks).
+  private pendingBaselines: Map<string, { value: string | undefined }> = new Map();
+
   // Optional callback invoked when a git failure causes an in-memory rollback
   // (e.g. exitReviewing snapshot fails and reviewing state is restored).
   // Set by the extension to trigger UI refresh after unexpected state restoration.
@@ -314,6 +321,32 @@ export class StateManager {
     return this.state.get(normalizePath(filePath));
   }
 
+  /**
+   * A file's baseline as hunkwise will hold it once queued git writes land:
+   * the value of a pending write if there is one, otherwise what git holds.
+   * undefined means no baseline (never tracked, or its removal is pending).
+   * Use this instead of git.getBaseline() when reacting to a disk change.
+   */
+  async readBaseline(filePath: string): Promise<string | undefined> {
+    filePath = normalizePath(filePath);
+    const pending = this.pendingBaselines.get(filePath);
+    if (pending) return pending.value;
+    return this._git?.getBaseline(filePath);
+  }
+
+  /**
+   * Record a baseline write that is about to be queued. Returns a callback
+   * that forgets it once the write has settled, unless a newer write for the
+   * same file has replaced it in the meantime.
+   */
+  private trackPendingBaseline(filePath: string, value: string | undefined): () => void {
+    const entry = { value };
+    this.pendingBaselines.set(filePath, entry);
+    return () => {
+      if (this.pendingBaselines.get(filePath) === entry) this.pendingBaselines.delete(filePath);
+    };
+  }
+
   setFile(filePath: string, state: FileState, skipSnapshot?: boolean): void {
     filePath = normalizePath(filePath);
     // Clone old state so callers mutating the FileState object don't corrupt the rollback snapshot
@@ -322,7 +355,9 @@ export class StateManager {
     if (!skipSnapshot && this._git && state.baseline !== null) {
       const g = this._git;
       const baseline = state.baseline;
-      this.gitQueue = this.gitQueue.then(() => g.snapshot(filePath, baseline)).catch(err => {
+      const settle = this.trackPendingBaseline(filePath, baseline);
+      this.gitQueue = this.gitQueue.then(() => g.snapshot(filePath, baseline)).then(settle, err => {
+        settle();
         log(`git queue error (setFile rollback): ${err}`);
         // Only rollback if this exact state object is still current (no newer operation has updated it)
         if (this.state.get(filePath) === state) {
@@ -342,7 +377,9 @@ export class StateManager {
     // If oldState is undefined (idle file, not in map) or has a real baseline, queue the removal.
     if (this._git && !(oldState !== undefined && oldState.baseline === null)) {
       const g = this._git;
-      this.gitQueue = this.gitQueue.then(() => g.removeFile(filePath)).catch(err => {
+      const settle = this.trackPendingBaseline(filePath, undefined);
+      this.gitQueue = this.gitQueue.then(() => g.removeFile(filePath)).then(settle, err => {
+        settle();
         log(`git queue error (removeFile rollback): ${err}`);
         // Only rollback if no newer operation has re-added the entry
         if (!this.state.has(filePath) && oldState) {
@@ -395,9 +432,14 @@ export class StateManager {
    * Use this instead of calling git.snapshot() directly to avoid concurrent git ops.
    */
   snapshotFile(filePath: string, content: string): void {
+    filePath = normalizePath(filePath);
     if (this._git) {
       const g = this._git;
-      this.gitQueue = this.gitQueue.then(() => g.snapshot(filePath, content)).catch(err => { log(`git queue error: ${err}`); });
+      const settle = this.trackPendingBaseline(filePath, content);
+      this.gitQueue = this.gitQueue.then(() => g.snapshot(filePath, content)).then(settle, err => {
+        settle();
+        log(`git queue error: ${err}`);
+      });
     }
   }
 
@@ -449,11 +491,21 @@ export class StateManager {
         }
       });
       if (batch.length > 0) {
-        this.gitQueue = this.gitQueue.then(() => g.snapshotBatch(batch)).catch(err => { log(`git queue error (acceptAllReviewing): ${err}`); });
+        const settles = batch.map(({ filePath, content }) => this.trackPendingBaseline(filePath, content));
+        const settleAll = () => settles.forEach(s => s());
+        this.gitQueue = this.gitQueue.then(() => g.snapshotBatch(batch)).then(settleAll, err => {
+          settleAll();
+          log(`git queue error (acceptAllReviewing): ${err}`);
+        });
       }
     }
     if (toRemove.length > 0) {
-      this.gitQueue = this.gitQueue.then(() => g.removeFileBatch(toRemove)).catch(err => { log(`git queue error (acceptAllReviewing): ${err}`); });
+      const settles = toRemove.map(fp => this.trackPendingBaseline(fp, undefined));
+      const settleAll = () => settles.forEach(s => s());
+      this.gitQueue = this.gitQueue.then(() => g.removeFileBatch(toRemove)).then(settleAll, err => {
+        settleAll();
+        log(`git queue error (acceptAllReviewing): ${err}`);
+      });
     }
     await this.gitQueue;
     log('acceptAllReviewing: done');
@@ -473,7 +525,9 @@ export class StateManager {
       if (this._git) {
         const g = this._git;
         const baseline = newBaseline;
-        this.gitQueue = this.gitQueue.then(() => g.snapshot(filePath, baseline)).catch(err => {
+        const settle = this.trackPendingBaseline(filePath, baseline);
+        this.gitQueue = this.gitQueue.then(() => g.snapshot(filePath, baseline)).then(settle, err => {
+          settle();
           log(`git queue error (exitReviewing rollback): ${err}`);
           // Restore reviewing state so the user can retry rather than silently getting a stale baseline
           if (!this.state.has(filePath) && oldState) {
@@ -509,6 +563,7 @@ export class StateManager {
       this._showPerfTrace = merged.showPerfTrace;
     } else {
       this.state.clear();
+      this.pendingBaselines.clear();
       this._git?.destroyGit();
       this._git = undefined;
     }
@@ -820,6 +875,7 @@ export class StateManager {
     this._dynamicRendering = true;
     this._showPerfTrace = false;
     this.state.clear();
+    this.pendingBaselines.clear();
     this._git = undefined;
     this.gitQueue = Promise.resolve();
   }

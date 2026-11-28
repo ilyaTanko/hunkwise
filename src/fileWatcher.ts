@@ -295,7 +295,7 @@ export class FileWatcher {
       return;
     }
 
-    const gitBaseline = await git.getBaseline(filePath);
+    const gitBaseline = await this.stateManager.readBaseline(filePath);
     log(`onDiskCreate(${basename}): gitBaseline=${gitBaseline !== undefined ? `'${gitBaseline.length} chars'` : 'undefined'}`);
     if (gitBaseline !== undefined) {
       // Hunkwise already has a baseline — treat as a change
@@ -370,7 +370,7 @@ export class FileWatcher {
       return;
     }
 
-    const gitBaseline = fileState?.baseline ?? await git.getBaseline(filePath);
+    const gitBaseline = fileState?.baseline ?? await this.stateManager.readBaseline(filePath);
     log(`onDiskDelete(${basename}): external delete, gitBaseline=${gitBaseline !== undefined ? `'${gitBaseline.length} chars'` : 'undefined'}`);
     if (gitBaseline === undefined) {
       // Not tracked at all — nothing to show
@@ -444,8 +444,9 @@ export class FileWatcher {
       return;
     }
 
-    // External change — compare against hunkwise baseline
-    const gitBaseline = await git.getBaseline(filePath);
+    // External change — compare against hunkwise baseline (including a
+    // baseline write that is still queued, e.g. right after an accept)
+    const gitBaseline = await this.stateManager.readBaseline(filePath);
     if (gitBaseline === undefined) {
       // No baseline in git — silently adopt current content as baseline rather than
       // treating as a new file. This avoids false "new file" hunks in cases like:

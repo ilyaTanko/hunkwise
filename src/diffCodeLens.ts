@@ -33,7 +33,8 @@ export class DiffCodeLensProvider implements vscode.CodeLensProvider {
     const hunks = computeHunks(fileState.baseline, document.getText());
     const lenses: vscode.CodeLens[] = [];
 
-    for (const hunk of hunks) {
+    for (let index = 0; index < hunks.length; index++) {
+      const hunk = hunks[index];
       // CodeLens renders above the target line, so place it on the line
       // after the hunk to appear visually below the changed block.
       const afterHunk = hunk.newStart - 1 + hunk.newLines;
@@ -41,6 +42,25 @@ export class DiffCodeLensProvider implements vscode.CodeLensProvider {
       const range = new vscode.Range(line, 0, line, 0);
       const id = hunkId(hunk);
 
+      lenses.push(
+        // Previous/next walk all pending hunks across files in panel order,
+        // like the inline inset buttons, but stay in the diff editor
+        new vscode.CodeLens(range, {
+          title: '$(arrow-up) Previous',
+          command: 'hunkwise.codeLensPrevHunk',
+          arguments: [document.uri.fsPath, id],
+        }),
+        // An empty command id renders as plain, non-clickable text
+        new vscode.CodeLens(range, {
+          title: `Hunk ${index + 1}/${hunks.length}`,
+          command: '',
+        }),
+        new vscode.CodeLens(range, {
+          title: '$(arrow-down) Next',
+          command: 'hunkwise.codeLensNextHunk',
+          arguments: [document.uri.fsPath, id],
+        }),
+      );
       lenses.push(
         new vscode.CodeLens(range, {
           title: '$(check) Accept',

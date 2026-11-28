@@ -437,10 +437,14 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
     }
   }
 
-  /** Open/reveal a specific hunk, honoring the useDiffEditor setting. */
-  async jumpToHunk(filePath: string, hId: string): Promise<void> {
-    log(`jumpToHunk(${path.basename(filePath)}): hunkId=${hId}, opening in ${this.stateManager.useDiffEditor ? 'diffEditor' : 'normalEditor'}`);
-    if (this.stateManager.useDiffEditor) {
+  /**
+   * Open/reveal a specific hunk, honoring the useDiffEditor setting unless
+   * `inDiff` forces the diff editor (navigation started from a diff tab).
+   */
+  async jumpToHunk(filePath: string, hId: string, inDiff: boolean = false): Promise<void> {
+    const useDiff = inDiff || this.stateManager.useDiffEditor;
+    log(`jumpToHunk(${path.basename(filePath)}): hunkId=${hId}, opening in ${useDiff ? 'diffEditor' : 'normalEditor'}`);
+    if (useDiff) {
       await this.openDiffEditor(filePath, hId);
     } else {
       const fileState = this.stateManager.getFile(filePath);
@@ -461,7 +465,7 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
    * Navigate to the previous/next pending hunk across all files, in the same
    * order the panel lists them. Wraps around at the ends.
    */
-  async navigateFromHunk(filePath: string, hId: string, direction: 'prev' | 'next'): Promise<void> {
+  async navigateFromHunk(filePath: string, hId: string, direction: 'prev' | 'next', inDiff: boolean = false): Promise<void> {
     const ordered = this.buildPanelState().files.flatMap(f => f.hunks);
     if (ordered.length < 2) return;
     const idx = ordered.findIndex(h => h.filePath === filePath && h.id === hId);
@@ -469,7 +473,7 @@ export class ReviewPanel implements vscode.WebviewViewProvider {
     const len = ordered.length;
     const targetIdx = direction === 'next' ? (idx + 1) % len : (idx - 1 + len) % len;
     const target = ordered[targetIdx];
-    await this.jumpToHunk(target.filePath, target.id);
+    await this.jumpToHunk(target.filePath, target.id, inDiff);
   }
 
   private async openDiffEditor(filePath: string, targetHunkId?: string): Promise<void> {
