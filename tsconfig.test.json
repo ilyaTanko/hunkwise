@@ -15,7 +15,8 @@
     "src/hunkwiseGit.ts",
     "src/gitignoreManager.ts",
     "src/pathNormalize.ts",
-    "src/concurrency.ts"
+    "src/concurrency.ts",
+    "src/hunkAnchors.ts"
   ],
   "exclude": [
     "node_modules",

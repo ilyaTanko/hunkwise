@@ -7,6 +7,7 @@ import { DecorationManager } from './decorationManager';
 import { ReviewPanel } from './reviewPanel';
 import { registerCommands, acceptHunk, discardHunk, acceptFileByPath, discardFileByPath } from './commands';
 import { DiffCodeLensProvider } from './diffCodeLens';
+import { registerHunkCommands, HasHunksContext } from './hunkCommands';
 import { initLog, log } from './log';
 import { normalizePath } from './pathNormalize';
 
@@ -35,6 +36,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ getR
   let reviewPanel: ReviewPanel | undefined;
   let diffCodeLensProvider: DiffCodeLensProvider | undefined;
   let updateDiffContext: (() => void) | undefined;
+  // `hunkwise.hasHunks` gates the hunk keybindings and editor context menu
+  const hasHunksContext = new HasHunksContext(stateManager);
+  context.subscriptions.push(hasHunksContext);
 
   // Original state-changed callback — no diff-editor side effects
   function onStateChanged(): void {
@@ -42,6 +46,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ getR
     reviewPanel?.refresh();
     diffCodeLensProvider?.fire();
     updateDiffContext?.();
+    hasHunksContext.update();
   }
 
   /** Notify the diff editor that a specific file's baseline changed (only after accept). */
@@ -140,6 +145,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ getR
     vscode.window.onDidChangeActiveTextEditor(editor => {
       if (editor) decorationManager?.refresh([editor]);
       diffCodeLensProvider?.fire();
+      hasHunksContext.update();
     }),
     vscode.window.onDidChangeTextEditorVisibleRanges(e => {
       if (e.textEditor.document.uri.scheme !== 'file') return;
@@ -160,10 +166,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ getR
       );
       if (editors.length > 0) decorationManager?.refresh(editors);
       reviewPanel?.refresh();
+      hasHunksContext.scheduleUpdate();
     }),
   );
 
   registerCommands(context, stateManager, fileWatcher, reviewPanel, onStateChanged);
+  registerHunkCommands(context, stateManager, fileWatcher, () => reviewPanel, {
+    onStateChanged,
+    fireBaselineChange,
+    closeStaleTabs,
+  });
 
   // ── Diff editor title-bar actions (option-3 prototype) ────────────────────
   // `hunkwise.activeDiff` context key gates the editor/title buttons in
