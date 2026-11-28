@@ -100,10 +100,37 @@ export function cleanWorkspace(): void {
     if (entry === '.vscode' || entry === '.gitkeep') continue;
     fs.rmSync(path.join(root, entry), { recursive: true, force: true });
   }
+  // Empty the hunkwise folder rather than removing it: the extension keeps an
+  // fs.watch handle on it (settings.json watcher), and on Windows removing a
+  // watched directory leaves it "delete pending", so recreating it fails with
+  // EPERM until that handle closes.
   const hunkwiseDir = path.join(root, '.vscode', 'hunkwise');
   if (fs.existsSync(hunkwiseDir)) {
-    fs.rmSync(hunkwiseDir, { recursive: true, force: true });
+    for (const entry of fs.readdirSync(hunkwiseDir)) {
+      forceRemove(path.join(hunkwiseDir, entry));
+    }
   }
+}
+
+/**
+ * rmSync that also works on Windows for git object/pack files, which git marks
+ * read-only (fs.rmSync then fails with EPERM). Clears the read-only bit first.
+ */
+function forceRemove(target: string): void {
+  if (process.platform === 'win32') {
+    const clear = (p: string): void => {
+      let st: fs.Stats;
+      try { st = fs.lstatSync(p); } catch { return; }
+      try { fs.chmodSync(p, 0o700); } catch { /* best effort */ }
+      if (st.isDirectory()) {
+        let entries: string[] = [];
+        try { entries = fs.readdirSync(p); } catch { /* ignore */ }
+        for (const e of entries) clear(path.join(p, e));
+      }
+    };
+    clear(target);
+  }
+  fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 export function getReviewPanel(): any {
