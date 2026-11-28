@@ -5,6 +5,7 @@ import { FileState } from './types';
 import { HunkwiseGit } from './hunkwiseGit';
 import { log } from './log';
 import { normalizePath } from './pathNormalize';
+import { mapWithConcurrency, DEFAULT_CONCURRENCY as IO_CONCURRENCY } from './concurrency';
 
 const DEFAULT_IGNORE_PATTERNS = process.platform === 'darwin' ? ['.git', '.DS_Store'] : ['.git'];
 
@@ -172,7 +173,7 @@ export class StateManager {
       }
     }
     const baselines = await g.getBaselines(candidates);
-    await Promise.all(candidates.map(async filePath => {
+    await mapWithConcurrency(candidates, IO_CONCURRENCY, async filePath => {
       const baseline = baselines.get(filePath);
       if (baseline === undefined) {
         skippedNoBaseline.push(filePath);
@@ -195,7 +196,7 @@ export class StateManager {
       } else {
         idle.push(filePath);
       }
-    }));
+    });
     if (skippedNoBaseline.length > 0) {
       log(`load: skipped ${skippedNoBaseline.length} file(s) with no baseline in index: ${logFileList(skippedNoBaseline, this.workspaceRoot)}`);
     }
@@ -250,7 +251,7 @@ export class StateManager {
     const tracked = await g.listTrackedFiles();
     const filtered = tracked.filter(fp => !shouldIgnore?.(fp));
     const baselines = await g.getBaselines(filtered);
-    await Promise.all(filtered.map(async filePath => {
+    await mapWithConcurrency(filtered, IO_CONCURRENCY, async filePath => {
       const baseline = baselines.get(filePath);
       if (baseline === undefined) return;
       let diskContent: string | undefined;
@@ -263,7 +264,7 @@ export class StateManager {
       if (fileDeleted || (diskContent !== undefined && diskContent !== baseline)) {
         this.state.set(filePath, { status: 'reviewing', baseline });
       }
-    }));
+    });
 
     // Detect files on disk not tracked in git — these are externally created new files
     const trackedSet = new Set(tracked);
@@ -434,7 +435,7 @@ export class StateManager {
     const READ_CHUNK = 500;
     for (let i = 0; i < reviewing.length; i += READ_CHUNK) {
       const batch: { filePath: string; content: string }[] = [];
-      await Promise.all(reviewing.slice(i, i + READ_CHUNK).map(async ([fp, fileState]) => {
+      await mapWithConcurrency(reviewing.slice(i, i + READ_CHUNK), IO_CONCURRENCY, async ([fp, fileState]) => {
         if (!fs.existsSync(fp)) {
           // Deleted externally — accepting the deletion means forgetting the
           // baseline. A new file (null baseline) was never stored in git.
@@ -446,7 +447,7 @@ export class StateManager {
         } catch (err) {
           log(`acceptAllReviewing: read failed for ${fp}: ${err}`);
         }
-      }));
+      });
       if (batch.length > 0) {
         this.gitQueue = this.gitQueue.then(() => g.snapshotBatch(batch)).catch(err => { log(`git queue error (acceptAllReviewing): ${err}`); });
       }
@@ -545,14 +546,14 @@ export class StateManager {
 
     const filePaths = await collect(this.workspaceRoot);
     const batch: { filePath: string; content: string }[] = [];
-    await Promise.all(filePaths.map(async filePath => {
+    await mapWithConcurrency(filePaths, IO_CONCURRENCY, async filePath => {
       try {
         const content = await fs.promises.readFile(filePath, 'utf-8');
         batch.push({ filePath, content });
       } catch {
         // Skip binary or unreadable files
       }
-    }));
+    });
     if (batch.length > 0) {
       await g.snapshotBatch(batch);
     }
@@ -724,12 +725,12 @@ export class StateManager {
     }
     if (toAdd.length > 0) {
       const batch: { filePath: string; content: string }[] = [];
-      await Promise.all(toAdd.map(async fp => {
+      await mapWithConcurrency(toAdd, IO_CONCURRENCY, async fp => {
         try {
           const content = await fs.promises.readFile(fp, 'utf-8');
           batch.push({ filePath: fp, content });
         } catch { /* skip unreadable */ }
-      }));
+      });
       if (batch.length > 0) {
         this.gitQueue = this.gitQueue.then(() => g.snapshotBatch(batch)).catch(err => { log(`git queue error: ${err}`); });
       }
@@ -786,12 +787,12 @@ export class StateManager {
     // Snapshot all disk files as new baselines
     const diskSet = new Set(diskFiles);
     const batch: { filePath: string; content: string }[] = [];
-    await Promise.all(diskFiles.map(async fp => {
+    await mapWithConcurrency(diskFiles, IO_CONCURRENCY, async fp => {
       try {
         const content = await fs.promises.readFile(fp, 'utf-8');
         batch.push({ filePath: fp, content });
       } catch { /* skip unreadable */ }
-    }));
+    });
 
     // Remove baselines for files that no longer exist on disk
     const toRemove = trackedFiles.filter(fp => !diskSet.has(fp));

@@ -52,6 +52,7 @@ hunkwise is a VSCode extension that provides per-hunk Accept/Discard controls fo
 - **Git queue serialization**: All git write operations (`snapshot`, `removeFile`, `renameFile`, `snapshotBatch`) go through `StateManager.gitQueue` to prevent concurrent index/commit operations. Use `stateManager.snapshotFile()` from FileWatcher, never call `git.snapshot()` directly.
 - **syncIgnoreState**: When `.gitignore` or `ignorePatterns` change, `syncIgnoreState()` both adds newly-allowed files and removes newly-ignored files from the git repo. It awaits the full `gitQueue` before returning.
 - **`--force-remove` for git index**: `git update-index --remove` only removes files missing from disk — use `--force-remove` to unconditionally remove from the index even if the file exists on disk.
+- **Bounded file reads**: loops that read files over a workspace-sized list (`tracked`, `filePaths`, a directory listing) use `mapWithConcurrency` from `concurrency.ts` (cap `DEFAULT_CONCURRENCY = 64`), not `Promise.all(list.map(...))` — unbounded reads exhaust file handles on large workspaces.
 
 ### Files that can be tested without VSCode
 

@@ -14,7 +14,8 @@
     "src/diffEngine.ts",
     "src/hunkwiseGit.ts",
     "src/gitignoreManager.ts",
-    "src/pathNormalize.ts"
+    "src/pathNormalize.ts",
+    "src/concurrency.ts"
   ],
   "exclude": [
     "node_modules",
