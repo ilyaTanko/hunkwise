@@ -8,13 +8,13 @@ import { log } from './log';
 const addedLineDecoration = vscode.window.createTextEditorDecorationType({
   backgroundColor: new vscode.ThemeColor('diffEditor.insertedLineBackground'),
   isWholeLine: true,
-  overviewRulerColor: '#3fb950',
+  overviewRulerColor: new vscode.ThemeColor('editorOverviewRuler.addedForeground'),
   overviewRulerLane: vscode.OverviewRulerLane.Right,
 });
 
 // ── Deleted line overview ruler (red, no background — only for ruler) ─────────
 const deletedLineDecoration = vscode.window.createTextEditorDecorationType({
-  overviewRulerColor: '#f85149',
+  overviewRulerColor: new vscode.ThemeColor('editorOverviewRuler.deletedForeground'),
   overviewRulerLane: vscode.OverviewRulerLane.Right,
 });
 
