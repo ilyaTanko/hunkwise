@@ -44,6 +44,13 @@ export class StateManager {
   // git (which made just-accepted changes reappear as hunks).
   private pendingBaselines: Map<string, { value: string | undefined }> = new Map();
 
+  // The last Discard that took each file out of review through an undoable
+  // editor edit: the baseline the file was restored to, and the document
+  // text right before the Discard. Lets the watcher put the file back into
+  // review when the user undoes that Discard in the editor. Any baseline
+  // write for the file invalidates its entry (see trackPendingBaseline).
+  private recentDiscards: Map<string, { baseline: string | null; preDiscardText: string }> = new Map();
+
   // Optional callback invoked when a git failure causes an in-memory rollback
   // (e.g. exitReviewing snapshot fails and reviewing state is restored).
   // Set by the extension to trigger UI refresh after unexpected state restoration.
@@ -340,6 +347,9 @@ export class StateManager {
    * same file has replaced it in the meantime.
    */
   private trackPendingBaseline(filePath: string, value: string | undefined): () => void {
+    // The baseline is changing, so undoing an earlier Discard no longer maps
+    // back onto it
+    this.recentDiscards.delete(filePath);
     const entry = { value };
     this.pendingBaselines.set(filePath, entry);
     return () => {
@@ -445,6 +455,19 @@ export class StateManager {
 
   getAllFiles(): ReadonlyMap<string, FileState> {
     return this.state;
+  }
+
+  /**
+   * Record that a Discard took `filePath` out of review through an undoable
+   * editor edit. Call after the state change (exitReviewing/removeFile), since
+   * a queued baseline write would otherwise clear the record again.
+   */
+  rememberDiscard(filePath: string, baseline: string | null, preDiscardText: string): void {
+    this.recentDiscards.set(normalizePath(filePath), { baseline, preDiscardText });
+  }
+
+  getRecentDiscard(filePath: string): { baseline: string | null; preDiscardText: string } | undefined {
+    return this.recentDiscards.get(normalizePath(filePath));
   }
 
   isReviewing(filePath: string): boolean {
@@ -564,6 +587,7 @@ export class StateManager {
     } else {
       this.state.clear();
       this.pendingBaselines.clear();
+      this.recentDiscards.clear();
       this._git?.destroyGit();
       this._git = undefined;
     }
@@ -809,8 +833,10 @@ export class StateManager {
     const reviewingCount = Array.from(this.state.values()).filter(s => s.status === 'reviewing').length;
     log(`clearHunksOnBranchSwitch: clearing ${reviewingCount} reviewing file(s), re-syncing all baselines`);
 
-    // Clear all in-memory state — fresh start
+    // Clear all in-memory state — fresh start. Every baseline is re-synced
+    // below, so earlier Discards can no longer be undone into review.
     this.state.clear();
+    this.recentDiscards.clear();
 
     // Collect all current workspace files (respecting ignore rules)
     const collect = async (dir: string): Promise<string[]> => {
@@ -876,6 +902,7 @@ export class StateManager {
     this._showPerfTrace = false;
     this.state.clear();
     this.pendingBaselines.clear();
+    this.recentDiscards.clear();
     this._git = undefined;
     this.gitQueue = Promise.resolve();
   }
